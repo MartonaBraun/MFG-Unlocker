@@ -89,3 +89,37 @@ Third party components retain their respective licences and notices.
 `MFGUnlocker.dll` also embeds XeSS Frame Generation program data derived from
 Intel's XeSS SDK. That data is Intel's work, is not covered by the MIT License,
 and remains subject to Intel's licence terms. See [NOTICE.md](NOTICE.md).
+
+
+## Idempotent Writes
+
+Clients retry on failure — your API must handle duplicates safely.
+
+### How MFG-Unlocker does it
+```java
+@PostMapping("/api/v1/orders")
+public CreateOrderResponse createOrder(
+        @RequestHeader("Idempotency-Key") String idempotencyKey,
+        @RequestBody CreateOrderRequest request) {
+    return idempotentExecutor.execute(idempotencyKey, () -> {
+        Order order = orderService.create(request);
+        return CreateOrderResponse.ok(order.getId());
+    });
+}
+```
+
+### What happens inside
+1. Check Redis for `idem:{key}` → if exists, return cached response
+2. If not, compute the result
+3. Store result in Redis with 24h TTL
+4. Return result
+
+### Client responsibility
+Generate a unique key per operation (UUID or hash of request body).
+Retry with the **same key** to get the same result.
+
+### Works for
+- POST (create)
+- POST (batch)
+- PATCH (upsert)
+- Webhook retries
